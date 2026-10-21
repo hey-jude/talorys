@@ -90,7 +90,7 @@ function request(provider: WebSearchProvider, key: string | null, query: string)
 
 const oneLine = (value: unknown, max: number) => (typeof value === "string" ? clip(value.replace(/\s+/g, " ").trim(), max) : "");
 
-function safeUrl(value: unknown): string | null {
+export function safeUrl(value: unknown): string | null {
   if (typeof value !== "string") return null;
   try {
     const url = new URL(value);

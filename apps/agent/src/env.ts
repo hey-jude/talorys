@@ -35,6 +35,8 @@ export interface Env {
   /**
    * API keys for the built-in web search (Worker secrets). Web search stays off until the owner
    * picks a provider; Tavily and Exa need their key first, You.com also works without one.
+   * The separate local `webAccess` setting's `websearch` tool also reuses `TAVILY_API_KEY`
+   * when Web access is enabled in Settings.
    */
   TAVILY_API_KEY?: string;
   EXA_API_KEY?: string;

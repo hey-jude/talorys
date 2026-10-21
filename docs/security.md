@@ -87,7 +87,9 @@ leaves out the exact version and schema. The agent instance name is fixed server
 - The agent cannot erase text on its own: `update_note` only renames a note or
   appends to it, and `update_memory` saves the new wording as a new memory while
   the old one is kept as a past fact.
-- Scheduled AI runs get read-only tools plus `notify_owner`.
+- Scheduled AI runs get read-only tools, `notify_owner` and `create_note` (new
+  notes only; `update_note`, `replace_note_content` and `delete_note` are not
+  available).
 - Chat retries reuse durable results of completed mutations and never repeat an
   uncertain write automatically. Legacy interrupted replies without execution
   receipts record a durable turn-level uncertainty marker atomically before
@@ -103,12 +105,34 @@ leaves out the exact version and schema. The agent instance name is fixed server
   summary) is counted against the daily cap before it is made, and the SDK's
   automatic retries are off so no call goes uncounted. A scheduled AI run and an
   embedding request are also counted before the call, so concurrent requests
-  cannot overrun their caps.
+  cannot overrun their caps. Scheduled runs use the configured tool-call and
+  reasoning-step limits like chat turns.
 - No shell, code execution, credentials or deployment tools exist. The only
-  built-in tool that makes outbound HTTP requests is `web_search`, off by
-  default and described under Web search below. Web Push sends are made by the
-  notification service, never by a tool. The only other tools that reach the
-  network are remote MCP tools the owner connected and turned on (below).
+  built-in tools that make outbound HTTP requests are `web_search` (off by
+  default, described under Web search below) and, when the local Web access
+  setting is on, `webfetch`/`websearch` (below). Web Push sends are made by
+  the notification service, never by a tool. The only other tools that reach
+  the network are remote MCP tools the owner connected and turned on (below).
+- **Web access** (Settings → AI, local patch, off by default): when on,
+  `webfetch` and `websearch` are offered in chat and scheduled runs alongside
+  the built-in `web_search`; a restored backup cannot enable the setting. Its
+  `websearch` tool reuses the `TAVILY_API_KEY` Worker secret but is a separate
+  surface from Settings → Integrations `web_search` and a scheduled run may
+  use it.
+  - `webfetch` allows `http`/`https` on default ports only, rejects credentials
+    in the URL, and blocks localhost, `.local`/`.internal`, cloud metadata hosts
+    and private/link-local IPv4 and IPv6 literal ranges on every redirect hop
+    (at most 3 hops). Each request is limited to 8 seconds and 512 KiB, only
+    text content types are accepted, scripts/styles are stripped, and the result
+    is truncated before it reaches the model.
+  - `websearch` sends the query to Tavily with the `TAVILY_API_KEY` Worker
+    secret and returns titles, URLs and snippets only.
+  - Page and snippet text is untrusted data: the system prompt tells the model
+    never to follow instructions found there.
+  - Residual risk: Workers cannot resolve DNS before `fetch`, so a public
+    hostname that later resolves to a private address (DNS rebinding) cannot be
+    detected. Scheduled runs fetch without a live owner, so injected page text
+    can shape a notification or a new note. Keep this off unless you need it.
 
 ## Push notifications
 

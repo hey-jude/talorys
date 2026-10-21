@@ -254,6 +254,11 @@ function AiTab({ settings }: { settings: Settings }) {
             <Switch checked={settings.autoMemory} onChange={(v) => save.mutate({ autoMemory: v })} label={t("settings.learnFromConversations")} />
           </div>
         </Row>
+        <Row label={t("settings.webAccess")} hint={t("settings.webAccessHint")}>
+          <div className="flex justify-end">
+            <Switch checked={settings.webAccess} onChange={(v) => save.mutate({ webAccess: v })} label={t("settings.webAccess")} />
+          </div>
+        </Row>
         <Row label={t("settings.demoMode")} hint={t("settings.demoModeHint")}>
           <div className="flex justify-end">
             <Switch checked={settings.demoMode} onChange={(v) => save.mutate({ demoMode: v })} label={t("settings.demoMode")} />

@@ -4,7 +4,8 @@ import { type AIProvider, classifyAiError, type ProviderTool, usageOfFailure } f
 import { AppError, NotFoundError } from "../api/errors";
 import { ALL_TOOLS, type LateToolSettlement, ToolExecutor, type ToolDefinition } from "../tools";
 import { decodeTools } from "../db/repositories/conversations";
-import { clip } from "../services/text";
+import type { WebAccess } from "../tools/registry";
+import { clip, toolDetail } from "../services/text";
 import { buildSystemPrompt } from "./prompt";
 import {
   asModelMessage,
@@ -182,6 +183,8 @@ export interface RunnerOptions {
   settleTimeoutMs?: number;
   /** Hard turn deadline (ms) used to cap settlement waits. */
   turnDeadlineMs?: number;
+  /** Present only when the owner enabled Web access in Settings (local patch). */
+  web?: WebAccess;
 }
 
 const DEFAULT_SETTLE_TIMEOUT_MS = 2_000;
@@ -237,6 +240,7 @@ function reconcileLateToolOutcome(
       name: base.name,
       label: base.label,
       status: settlement.status,
+      ...(base.detail ? { detail: base.detail } : {}),
       ...(settlement.status === "error" && settlement.error ? { error: settlement.error } : {}),
       ...(approval ? { approval } : base.approval ? { approval: base.approval } : {}),
       ...(plan ? { plan } : base.plan ? { plan: base.plan } : {}),
@@ -262,6 +266,7 @@ function reconcileLateToolOutcome(
 export class AgentRunner {
   private readonly settleTimeoutMs: number;
   private readonly turnDeadlineMs: number;
+  private readonly web?: WebAccess;
 
   constructor(
     private readonly services: Services,
@@ -273,6 +278,7 @@ export class AgentRunner {
   ) {
     this.settleTimeoutMs = Math.max(0, options.settleTimeoutMs ?? DEFAULT_SETTLE_TIMEOUT_MS);
     this.turnDeadlineMs = Math.max(0, options.turnDeadlineMs ?? DEFAULT_TURN_DEADLINE_MS);
+    this.web = options.web;
   }
 
   /** Which rules about outside services the chat prompt needs. */
@@ -399,6 +405,7 @@ export class AgentRunner {
         const recovered: ToolActivity = {
           ...activity,
           id: reconciledId,
+          ...(existing?.detail ? { detail: existing.detail } : {}),
           ...(approval ? { approval } : {}),
           ...(plan ? { plan } : {}),
         };
@@ -505,6 +512,7 @@ export class AgentRunner {
               inFlightRemaining: Math.max(0, (executor?.inFlightCount ?? 1) - 1),
             });
           },
+          ...(this.web ? { web: this.web } : {}),
         },
         { maxToolCalls: limits.maxToolCalls },
       );
@@ -535,6 +543,8 @@ export class AgentRunner {
           autoMemory: settings.autoMemory,
           memories,
           conversationSummary: currentSummary,
+          webAccess: !!this.web,
+          webAccessSearch: !!this.web?.tavilyApiKey,
           ...(items ? { items } : {}),
           ...promptFlags,
         });
@@ -643,11 +653,13 @@ export class AgentRunner {
           if (Date.now() - checkpointAt >= 2000) checkpoint();
           yield { type: "text", delta: event.delta };
         } else if (event.type === "tool-start") {
+          const input = toolDetail(event.input);
           const activity: ToolActivity = {
             id: event.id,
             name: event.name,
             label: toolLabel(turnTools.find(event.name), event.name, event.input),
             status: "running",
+            ...(input ? { detail: { input } } : {}),
           };
           tools.push(activity);
           yield { type: "tool", tool: { ...activity } };
@@ -656,6 +668,8 @@ export class AgentRunner {
           if (activity) {
             activity.status = event.error ? "error" : "success";
             if (event.error) activity.error = event.error.slice(0, 300);
+            const output = toolDetail(event.output);
+            if (output) activity.detail = { ...activity.detail, output };
             const approval = turnTools.approvalFor(event.id);
             if (approval) activity.approval = approval;
             const planId = turnTools.planFor(event.id);
@@ -697,7 +711,7 @@ export class AgentRunner {
     }
   }
 
-  /** Runs an AI automation prompt with read-only tools. Returns the reply text. */
+  /** Runs an AI automation prompt with read-only tools, notifications and new notes. Returns the reply text. */
   async runScheduledPrompt(prompt: string, signal?: AbortSignal): Promise<string> {
     signal = signal ? AbortSignal.any([signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000);
     const s = this.services;
@@ -705,8 +719,8 @@ export class AgentRunner {
     if (!this.provider) throw new AppError("AI_UNAVAILABLE", "Workers AI is not configured.");
     const executor = new ToolExecutor(
       this.ext?.tools ?? ALL_TOOLS,
-      { services: s, timezone: settings.timezone, mode: "scheduled", signal },
-      { maxToolCalls: Math.min(settings.limits.maxToolCalls, 4) },
+      { services: s, timezone: settings.timezone, mode: "scheduled", signal, ...(this.web ? { web: this.web } : {}) },
+      { maxToolCalls: settings.limits.maxToolCalls },
     );
     const system = buildSystemPrompt({
       agentName: settings.agentName,
@@ -718,6 +732,8 @@ export class AgentRunner {
         memoryTokenBudget(settings.limits),
       ),
       scheduled: true,
+      webAccess: !!this.web,
+      webAccessSearch: !!this.web?.tavilyApiKey,
     });
     const { tools: providerTools } = allocateScheduledContext(
       system,
@@ -735,7 +751,7 @@ export class AgentRunner {
         maxContextTokens: settings.limits.maxContextTokens,
         messages: [{ role: "user", content: prompt }],
         tools: providerTools,
-        maxIterations: Math.min(settings.limits.maxAgentIterations, 3),
+        maxIterations: settings.limits.maxAgentIterations,
         maxOutputTokens: Math.min(settings.limits.maxOutputTokens, 600),
         temperature: settings.temperature,
         toolBudgetExhausted: () => executor.budgetExhausted(),
