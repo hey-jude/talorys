@@ -160,6 +160,19 @@ keys, the old browser subscription must not be shown as confirmed; one manual
 attempt should replace it and register the new endpoint without exceeding the
 device limit. Existing production keys should not be rotated for this test.
 
+## Web access
+
+Web tools are off by default. Turn on **Settings → AI → Web access** to give the
+agent `webfetch` (read a page) and `websearch` (find pages). Web search also
+needs a [Tavily](https://tavily.com) API key as a Worker secret:
+
+```bash
+npx wrangler secret put TAVILY_API_KEY    # add -c wrangler.standalone.jsonc for a one-Worker deploy
+```
+
+Without the key, Settings still allows web access but only `webfetch` is offered.
+The installer does not create this secret; page fetching works without it.
+
 ## Idempotency and recovery
 
 - The manifest records the installation id; re-runs reuse the same names.

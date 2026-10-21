@@ -33,8 +33,9 @@ export interface Env {
   /** Most MCP tools enabled at once (default 20, at most 64). */
   TALORYS_MCP_MAX_TOOLS?: string;
   /**
-   * API keys for the built-in web search (Worker secrets). Web search stays off until the owner
-   * picks a provider whose key is set; without keys nothing changes.
+   * API keys for built-in web search / opt-in web access (Worker secrets). Built-in web search
+   * stays off until the owner picks a provider whose key is set; opt-in `websearch` uses
+   * `TAVILY_API_KEY` when Web access is enabled.
    */
   TAVILY_API_KEY?: string;
   EXA_API_KEY?: string;
